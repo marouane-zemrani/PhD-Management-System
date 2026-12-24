@@ -7,15 +7,10 @@ const AdminDocuments = () => {
     useEffect(() => {
         const fetchDocuments = async () => {
             try {
-                const response = await fetch('http://localhost:5000/api/documents');
+                const response = await fetch('/api/documents');
                 const data = await response.json();
-                // Assuming the file_path returned from the server is relative, prepend the server URL
-                const updatedDocuments = data.map(doc => ({
-                    ...doc,
-                    file_path: `http://localhost:5000/${doc.file_path}` // Ensure the file path is absolute
-                }));
-                setDocuments(updatedDocuments);
-                
+                if (response.ok) setDocuments(data);
+
             } catch (error) {
                 console.error('Error fetching documents:', error);
             } finally {
@@ -32,9 +27,9 @@ const AdminDocuments = () => {
 
     return (
         <div className="container mx-auto p-6 bg-gray-100 rounded-lg shadow-md">
-            <h1 className="text-2xl font-bold mb-4">Uploaded Documents</h1>
+            <h1 className="text-2xl font-bold mb-4">Documents reçus</h1>
             {loading ? (
-                <p>Loading documents...</p>
+                <p>Chargement…</p>
             ) : (
                 <table className="min-w-full bg-white border border-gray-300 rounded-lg shadow-md">
                     <thead className="bg-gray-200">
@@ -56,7 +51,7 @@ const AdminDocuments = () => {
                                             rel="noopener noreferrer"
                                             className="text-blue-600 hover:underline"
                                         >
-                                            {doc.file_path.split('/').pop()}
+                                            {doc.name}
                                         </a>
                                     </td>
                                     <td className="py-2 px-4 text-center">

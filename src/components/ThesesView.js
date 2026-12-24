@@ -19,7 +19,7 @@ const ThesesView = () => {
   useEffect(() => {
     const fetchTheses = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/theses');
+        const response = await fetch('/api/theses');
         if (response.ok) {
           const data = await response.json();
           setTheses(data);
@@ -38,7 +38,7 @@ const ThesesView = () => {
   useEffect(() => {
     const fetchDoctorants = async () => {
       try {
-        const response = await fetch('http://localhost:5000/api/doctorants');
+        const response = await fetch('/api/doctorants');
         if (response.ok) {
           const data = await response.json();
           setDoctorants(data);
@@ -53,20 +53,8 @@ const ThesesView = () => {
     fetchDoctorants();
   }, []);
 
-  // Fonction pour formater la date au format yyyy-mm-dd
-  const formatDate = (date) => {
-    const d = new Date(date);
-    if (isNaN(d.getTime())) {
-      console.error("Invalid Date:", date);
-      return null; // Retourner null si la date est invalide
-    }
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  };
+  const formatDate = value => value;
 
-  // Soumettre le formulaire pour ajouter une thèse
   const handleAddThesis = async (e) => {
     e.preventDefault();
 
@@ -77,8 +65,8 @@ const ThesesView = () => {
     }
 
     // Debugging: Vérification des dates avant envoi
-    console.log('Date de début avant formatage:', dateDebut);
-    console.log('Date de soutenance avant formatage:', dateSoutenance);
+
+
 
     // Formater les dates avant de les envoyer
     const formattedDateDebut = formatDate(dateDebut);
@@ -91,12 +79,12 @@ const ThesesView = () => {
     }
 
     // Debugging: Vérification des dates après formatage
-    console.log('Date de début après formatage:', formattedDateDebut);
-    console.log('Date de soutenance après formatage:', formattedDateSoutenance);
+
+
 
     // Appel à l'API pour ajouter une thèse
     try {
-      const response = await fetch('http://localhost:5000/api/theses', {
+      const response = await fetch('/api/theses', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -188,7 +176,7 @@ const ThesesView = () => {
               Ajouter
             </button>
           </form>
-    
+
           {/* Theses table */}
           <table className="min-w-full bg-white border border-gray-300 rounded-lg shadow-md">
             <thead className="bg-gray-200">
@@ -210,10 +198,10 @@ const ThesesView = () => {
                       {thesis.nom} {thesis.prenom}
                     </td>
                     <td className="py-2 px-4 text-center">
-                      {new Date(thesis.date_soutenance).toLocaleDateString()}
+                      {new Date(thesis.date_soutenance).toLocaleDateString('fr-FR',{timeZone:'UTC'})}
                     </td>
                     <td className="py-2 px-4 text-center">
-                      {new Date(thesis.date_debut).toLocaleDateString()}
+                      {new Date(thesis.date_debut).toLocaleDateString('fr-FR',{timeZone:'UTC'})}
                     </td>
                   </tr>
                 ))

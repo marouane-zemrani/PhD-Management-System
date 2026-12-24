@@ -14,3 +14,17 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
     monospace;
 }
+body { color:#122d42; }
+.login { background:linear-gradient(120deg,#102f46,#096965); }
+.login button, main button[type=submit] { background:#086659; }
+.sidebar { flex-shrink:0; }
+.sidebar nav button.bg-blue-50 { background:#e0f5ef;color:#066055; }
+main { background:#f3f6fa; }
+main input, main select { min-width:0; }
+@media(max-width:760px) {
+  .sidebar { width:4rem; }
+  .sidebar span,.sidebar h1 { display:none; }
+  main { padding:1rem!important; }
+  main .grid { grid-template-columns:1fr; }
+  main .col-span-2 { grid-column:auto; }
+}

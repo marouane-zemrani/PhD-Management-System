@@ -13,9 +13,9 @@ const DoctorantTable = () => {
 
   // Fetch doctorants data from the API
   useEffect(() => {
-    fetch('http://localhost:5000/api/doctorants')
+    fetch('/api/doctorants')
       .then((response) => response.json())
-      .then((data) => setDoctorants(data))
+      .then((data) => setDoctorants(Array.isArray(data) ? data : []))
       .catch((error) => console.error('Erreur:', error));
   }, []);
 
@@ -30,7 +30,7 @@ const DoctorantTable = () => {
 
     // Call the API to add the doctorant
     try {
-      const response = await fetch('http://localhost:5000/api/doctorants', {
+      const response = await fetch('/api/doctorants', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -49,7 +49,7 @@ const DoctorantTable = () => {
         setEmail('');
         setPassword('');
         // Refresh the doctorants list
-        const updatedDoctorants = await fetch('http://localhost:5000/api/doctorants');
+        const updatedDoctorants = await fetch('/api/doctorants');
         setDoctorants(await updatedDoctorants.json());
       } else {
         setMessage('Erreur lors de l’ajout du doctorant.');
@@ -107,13 +107,7 @@ const DoctorantTable = () => {
             onChange={(e) => setPrenom(e.target.value)}
             className="p-2 border rounded"
           />
-          <input
-            type="text"
-            placeholder="Statut"
-            value={statut}
-            onChange={(e) => setStatut(e.target.value)}
-            className="p-2 border rounded"
-          />
+          <select aria-label="Statut" className="p-2 border rounded" value={statut} onChange={e=>setStatut(e.target.value)}><option value="">Statut</option><option>Actif</option><option>Suspendu</option></select>
           <input
             type="date"
             placeholder="Date Prédite de Fin"
@@ -135,8 +129,8 @@ const DoctorantTable = () => {
               className="p-2 border rounded col-span-2"
             />
             <input
-              type="password"
-              placeholder="Mot de passe"
+              type="password" minLength={8}
+              placeholder="Mot de passe (8 caractères minimum)"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="p-2 border rounded col-span-2"
@@ -149,11 +143,11 @@ const DoctorantTable = () => {
             Ajouter
           </button>
         </form>
-  
+
         {/* Message de feedback */}
         {message && <p className="text-sm text-red-500">{message}</p>}
       </div>
     );
   };
-  
+
   export default DoctorantTable;

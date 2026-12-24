@@ -1,291 +1,164 @@
 const express = require('express');
-const cors = require('cors');
-const mysql = require('mysql2'); // Importer MySQL
-const multer = require('multer');
-const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '.env') }); // Charger les variables d'environnement
-const app = express();
-const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET;
-// Middleware
-app.use(cors());
-app.use(express.json());
+const mysql = require('mysql2/promise');
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const derive = require('node:util').promisify(crypto.scrypt);
+require('dotenv').config({path: path.join(__dirname, '.env')});
 
-// Routes
-app.get('/api/status', (req, res) => {
-  res.json({ message: 'Le serveur fonctionne correctement !' });
-});
+function config() {
+  return {host: process.env.DB_HOST || 'localhost', user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD, database: process.env.DB_NAME, dateStrings: true};
+}
 
-const bcrypt = require('bcrypt');
-const jwt = require('jsonwebtoken');
-app.post('/api/login', async (req, res) => {
-    const { email, password } = req.body;
+async function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = await derive(password, salt, 64);
+  return ['scrypt', salt, hash.toString('hex')].join('$');
+}
 
-    // Fetch user from the database
-    const sql = 'SELECT * FROM users WHERE email = ?';
-    db.query(sql, [email], async (err, results) => {
-        if (err) {
-            return res.status(500).json({ error: 'Erreur serveur' });
-        }
-        if (results.length === 0) {
-            return res.status(401).json({ error: 'Identifiants invalides' });
-        }
+async function matches(password, stored) {
+  if (stored.startsWith('$2')) return require('bcrypt').compare(password, stored);
+  const [scheme, salt, hash] = stored.split('$');
+  return scheme === 'scrypt' && hash?.length === 128 &&
+    crypto.timingSafeEqual(await derive(password, salt, 64), Buffer.from(hash, 'hex'));
+}
 
-        const user = results[0];
+const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+const validText = v => typeof v === 'string' && v.trim().length > 0;
+const wrap = fn => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
+const invalid = res => res.status(400).json({error:'Vérifiez les champs du formulaire.'});
 
-        // Compare the password with the hashed password
-        const match = await bcrypt.compare(password, user.password);
-        if (!match) {
-            return res.status(401).json({ error: 'Identifiants invalides' });
-        }
-
-        // Create a token
-        const token = jwt.sign({ id: user.id, role: user.role }, JWT_SECRET, { expiresIn: '1h' });
-
-        res.json({ token, user: { id: user.id, email: user.email, role: user.role } });
-    });
-});
-app.get('/api/stats', (req, res) => {
-  const sql = `
-    SELECT
-      (SELECT COUNT(*) FROM doctorants) AS total_doctorants,
-      (SELECT COUNT(*) FROM doctorants WHERE statut = 'Actif') AS doctorants_actifs,
-      (SELECT COUNT(*) FROM doctorants WHERE statut = 'Suspendu') AS doctorants_suspendus,
-      (SELECT COUNT(*) FROM theses) AS total_theses,
-      (SELECT COUNT(*) FROM theses WHERE date_soutenance > CURDATE()) AS theses_en_cours,
-
-      (SELECT COUNT(*) FROM theses WHERE date_soutenance < CURDATE()) AS theses_soutenues,
-      (SELECT COUNT(*) FROM theses WHERE date_soutenance > CURDATE()) AS theses_annee_en_cours
-    FROM dual;
-  `;
-  db.query(sql, (err, results) => {
-    if (err) {
-      console.error('Erreur lors de la récupération des doctorants :', err);
-      res.status(500).send('Erreur serveur');
-    } else {
-      res.json(results);
-    }
+function createApp(db, folder = path.join(__dirname, 'uploads')) {
+  const app = express();
+  const sessions = new Map();
+  const query = async (sql, params = []) => (await db.execute(sql, params))[0];
+  app.use(express.json());
+  app.use('/api', (req,res,next) => {
+    res.set('Cache-Control','no-store');
+    if (req.method === 'POST' && req.get('Sec-Fetch-Site') === 'cross-site') return res.sendStatus(403);
+    next();
   });
-});
-// Route pour récupérer toutes les thèses avec les informations des doctorants
-app.get('/api/theses', (req, res) => {
-  const query = `
-    SELECT theses.*, doctorants.nom, doctorants.prenom
-    FROM theses
-    JOIN doctorants ON theses.doctorant_id = doctorants.id
-  `;
-  db.query(query, (err, results) => {
-    if (err) {
-      return res.status(500).json({ error: 'Erreur lors de la récupération des thèses' });
+  app.get('/api/status', (req,res) => res.json({ok:true}));
+  app.post('/api/login', wrap(async (req,res) => {
+    const {email,password} = req.body;
+    if (![email,password].every(validText)) return invalid(res);
+    const [user] = await query('SELECT id,email,password,role FROM users WHERE email=?',[email]);
+    if (!user || !await matches(password,user.password)) {
+      return res.status(401).json({error:'Identifiants invalides'});
     }
-    res.json(results);
-  });
-});
-
-app.post('/api/theses', (req, res) => {
-  const { titre, sujet, dateDebut, dateSoutenance, doctorantId } = req.body;
-
-  // Vérification des dates
-  console.log('Date de début:', dateDebut);
-  console.log('Date de soutenance:', dateSoutenance);
-
-  const query = `
-    INSERT INTO theses (titre, sujet, date_debut, date_soutenance, doctorant_id)
-    VALUES (?, ?, ?, ?, ?)
-  `;
-  db.query(query, [titre, sujet, dateDebut, dateSoutenance, doctorantId], (err, result) => {
-    if (err) {
-      console.error('Erreur lors de l\'ajout de la thèse:', err);
-      return res.status(500).json({ error: 'Erreur lors de l\'ajout de la thèse' });
+    const {id, role} = user;
+    const sid = crypto.randomUUID();
+    for (const [key, item] of sessions) if (item.until <= Date.now()) sessions.delete(key);
+    sessions.set(sid, {id,role,until:Date.now()+3600000});
+    res.cookie('phd_sid',sid,{httpOnly:true,sameSite:'strict',maxAge:3600000});
+    res.json({user:{id, role, email:user.email}});
+  }));
+  app.use('/api', wrap(async (req,res,next) => {
+    const sid = req.headers.cookie?.match(/(?:^|;\s*)phd_sid=([^;]+)/)?.[1];
+    const session = sessions.get(sid);
+    if (!session || session.until <= Date.now()) return res.sendStatus(401);
+    if (req.path === '/logout' && req.method === 'POST') {
+      sessions.delete(sid);
+      return res.clearCookie('phd_sid').sendStatus(204);
     }
-    res.status(201).json({
-      id: result.insertId,
-      titre,
-      sujet,
-      dateDebut,
-      dateSoutenance,
-      doctorantId
-    });
-  });
-});
+    if (session.role === 'doctorant') {
+      const [student] = await query('SELECT id FROM doctorants WHERE user_id=?',[session.id]);
+      if (!student) return res.sendStatus(403);
+      req.student = student.id;
+    } else if (session.role !== 'admin') return res.sendStatus(403);
+    next();
+  }));
 
-// Configuration de la connexion MySQL
-const db = mysql.createConnection({
-  host: process.env.DB_HOST || 'localhost',
-  user: process.env.DB_USER,
-  password: process.env.DB_PASSWORD,
-  database: process.env.DB_NAME || 'gestion_doctorants',
-});
-
-// Vérifier la connexion
-db.connect((err) => {
-  if (err) {
-    console.error('Erreur de connexion à MySQL :', err);
-    return;
-  }
-  console.log('Connecté à la base de données MySQL');
-});
-
-// Exporter la connexion pour utilisation dans d'autres fichiers
-module.exports = db;
-// Activer le parsing JSON
-app.use(express.json());
-
-// Route pour récupérer tous les doctorants
-app.get('/api/doctorants', (req, res) => {
-  const sql = 'SELECT * FROM doctorants';
-  db.query(sql, (err, results) => {
-    if (err) {
-      console.error('Erreur lors de la récupération des doctorants :', err);
-      res.status(500).send('Erreur serveur');
-    } else {
-      res.json(results);
-    }
-  });
-});
-
-// Route pour ajouter un doctorant
-app.post('/api/doctorants', async (req, res) => {
-  const { nom, prenom, statut, dateFinPredite, sujetThese, email, password } = req.body;
-
-  // Validation simple
-  if (!nom || !prenom || !statut || !dateFinPredite || !sujetThese || !email || !password) {
-      return res.status(400).send('Tous les champs sont requis.');
-  }
-
-  // Hash the password for the user
-  const hashedPassword = await bcrypt.hash(password, 10);
-
-  // Insert into users table
-  const userSql = `
-      INSERT INTO users (email, password, role) 
-      VALUES (?, ?, 'doctorant')
-  `;
-  db.query(userSql, [email, hashedPassword], (err, result) => {
-      if (err) {
-          console.error('Erreur lors de l’ajout de l’utilisateur :', err);
-          return res.status(500).send('Erreur lors de l’ajout de l’utilisateur.');
+  app.get('/api/notifications',wrap(async (req,res) => {
+    if (!req.student) return res.sendStatus(403);
+    res.json(await query('SELECT id,message,created_at FROM notifications WHERE doctorant_id=? OR doctorant_id IS NULL ORDER BY id DESC',[req.student]));
+  }));
+  app.post('/api/documents', (req,res,next) => req.student ? next() : res.sendStatus(403),
+    express.raw({type:'application/octet-stream',limit:'5mb'}),wrap(async (req,res) => {
+      const name = decodeURIComponent(req.get('X-Filename') || '');
+      if (!Buffer.isBuffer(req.body) || !req.body.length || name.length>140 ||
+          !/^[\p{L}\p{N} _.-]+\.(pdf|docx?|txt|jpe?g|png)$/iu.test(name)) return invalid(res);
+      await fs.mkdir(folder,{recursive:true});
+      const file = crypto.randomUUID()+'-'+name;
+      await fs.writeFile(path.join(folder,file),req.body,{flag:'wx'});
+      try {
+        await query('INSERT INTO documents (doctorant_id,file_path) VALUES (?,?)',[req.student,'uploads/'+file]);
+      } catch (error) {
+        await fs.unlink(path.join(folder,file));
+        throw error;
       }
+      res.status(201).json({message:'Document enregistré.'});
+    }));
 
-      // Get the user ID of the newly created user
-      const userId = result.insertId;
-
-      // Insert into doctorants table
-      const doctorantSql = `
-          INSERT INTO doctorants (nom, prenom, statut, date_fin_predite, sujet_these, user_id) 
-          VALUES (?, ?, ?, ?, ?, ?)
-      `;
-      const doctorantValues = [nom, prenom, statut, dateFinPredite, sujetThese, userId];
-
-      db.query(doctorantSql, doctorantValues, (err, result) => {
-          if (err) {
-              console.error('Erreur lors de l’ajout du doctorant :', err);
-              return res.status(500).send('Erreur lors de l’ajout du doctorant.');
-          }
-          res.status(201).send('Doctorant ajouté avec succès.');
-      });
+  // All remaining API routes require an administrator.
+  app.use('/api',(req,res,next) => req.student ? res.sendStatus(403) : next());
+  app.get('/api/documents',wrap(async (req,res) => {
+    const rows = await query('SELECT d.*,s.nom,s.prenom FROM documents d JOIN doctorants s ON s.id=d.doctorant_id ORDER BY d.id DESC');
+    res.json(rows.map(row=>({...row,name:path.basename(row.file_path).replace(/^[\da-f-]{36}-/i,''),file_path:'/api/documents/'+row.id})));
+  }));
+  app.get('/api/documents/:id',wrap(async (req,res) => {
+    const [row] = await query('SELECT file_path FROM documents WHERE id=?',[req.params.id]);
+    if (!row) return res.sendStatus(404);
+    const file = path.basename(row.file_path);
+    res.set('X-Content-Type-Options','nosniff');
+    res.download(file,file.replace(/^[\da-f-]{36}-/i,''),{root:folder});
+  }));
+  app.get('/api/stats',wrap(async (req,res) => {
+    const [students] = await query("SELECT COUNT(*) students, COUNT(IF(statut='Actif',1,NULL)) active, COUNT(IF(statut='Suspendu',1,NULL)) suspended FROM doctorants");
+    const [theses] = await query('SELECT COUNT(*) theses, COUNT(IF(date_soutenance>CURDATE(),1,NULL)) upcoming, COUNT(IF(date_soutenance<CURDATE(),1,NULL)) past, COUNT(IF(date_soutenance=CURDATE(),1,NULL)) today FROM theses');
+    res.json({...students,...theses});
+  }));
+  app.get('/api/doctorants',wrap(async (req,res) => {
+    res.json(await query('SELECT id,nom,prenom,statut,date_fin_predite,sujet_these FROM doctorants ORDER BY id DESC'));
+  }));
+  app.post('/api/doctorants',wrap(async (req,res) => {
+    const {nom,prenom,statut,dateFinPredite,sujetThese,email,password} = req.body;
+    if (![nom,prenom,sujetThese,email,password].every(validText) || !validDate(dateFinPredite) ||
+        !['Actif','Suspendu'].includes(statut) || password.length<8 || !email.includes('@') ||
+        Math.max(nom.length,prenom.length,email.length)>100) return invalid(res);
+    const hashed = await hashPassword(password);
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [account] = await conn.execute("INSERT INTO users (email,password,role) VALUES (?,?,'doctorant')",[email,hashed]);
+      const [student] = await conn.execute('INSERT INTO doctorants (nom,prenom,statut,date_fin_predite,sujet_these,user_id) VALUES (?,?,?,?,?,?)',[nom,prenom,statut,dateFinPredite,sujetThese,account.insertId]);
+      await conn.commit();
+      res.status(201).json({id:student.insertId});
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally { conn.release(); }
+  }));
+  const joined = 'SELECT t.*,d.nom,d.prenom FROM theses t JOIN doctorants d ON t.doctorant_id=d.id';
+  app.get('/api/theses',wrap(async (req,res) => res.json(await query(joined))));
+  app.post('/api/theses',wrap(async (req,res) => {
+    const {titre,sujet,dateDebut,dateSoutenance,doctorantId} = req.body;
+    if (![titre,sujet].every(validText) || !validDate(dateDebut) || !validDate(dateSoutenance) ||
+        dateDebut>dateSoutenance || !Number.isInteger(Number(doctorantId))) return invalid(res);
+    const result = await query('INSERT INTO theses (titre,sujet,date_debut,date_soutenance,doctorant_id) VALUES (?,?,?,?,?)',[titre,sujet,dateDebut,dateSoutenance,doctorantId]);
+    res.status(201).json((await query(joined+' WHERE t.id=?',[result.insertId]))[0]);
+  }));
+  app.post('/api/notifications',wrap(async (req,res) => {
+    const {message,doctorantIds} = req.body;
+    if (!validText(message) || !Array.isArray(doctorantIds) || !doctorantIds.length ||
+        !doctorantIds.every(Number.isSafeInteger)) return invalid(res);
+    const rows = [...new Set(doctorantIds)].map(id=>[message,id]);
+    await db.query('INSERT INTO notifications (message,doctorant_id) VALUES ?', [rows]);
+    res.status(201).json({sent:rows.length});
+  }));
+  app.use(express.static(path.join(__dirname,'../build')));
+  app.use((err,req,res,next) => {
+    if (res.headersSent) return next(err);
+    const status = err.code==='ER_DUP_ENTRY' ? 409 : err.code==='ER_NO_REFERENCED_ROW_2' ? 400 : err.status || 500;
+    res.status(status).json({error:status===413?'Fichier trop volumineux.':'Opération impossible.'});
   });
-});
-// backend/routes/stats.js
-// Route to send notifications
-app.post('/api/notifications', (req, res) => {
-  const { message, doctorantIds } = req.body;
+  return app;
+}
 
-  if (!message) {
-      return res.status(400).json({ error: 'Message is required' });
-  }
-
-  // If no specific doctorants are selected, send to all
-  if (!doctorantIds || doctorantIds.length === 0) {
-      const query = 'INSERT INTO notifications (message) VALUES (?)';
-      db.query(query, [message], (err, result) => {
-          if (err) {
-              return res.status(500).json({ error: 'Error sending notification' });
-          }
-          res.status(201).json({ message: 'Notification sent to all doctorants' });
-      });
-  } else {
-      // Send notification to specific doctorants
-      const query = 'INSERT INTO notifications (message, doctorant_id) VALUES ?';
-      const values = doctorantIds.map(id => [message, id]);
-      db.query(query, [values], (err, result) => {
-          if (err) {
-              return res.status(500).json({ error: 'Error sending notification' });
-          }
-          res.status(201).json({ message: 'Notification sent to selected doctorants' });
-      });
-  }
-});
-
-// Route to get notifications for a specific doctorant
-app.get('/api/notifications/:doctorantId', (req, res) => {
-  const { doctorantId } = req.params;
-  const query = 'SELECT * FROM notifications WHERE doctorant_id = ? ORDER BY created_at DESC';
-  db.query(query, [doctorantId], (err, results) => {
-      if (err) {
-          return res.status(500).json({ error: 'Error retrieving notifications' });
-      }
-      res.json(results);
-  });
-});
-
-
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-// Set up storage for uploaded files
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, path.join(__dirname, 'uploads'));
-    },
-    filename: (req, file, cb) => {
-        cb(null, `${Date.now()}-${file.originalname}`);
-    }
-});
-
-const upload = multer({ 
-  storage, 
-  limits: { fileSize: 5 * 1024 * 1024 }, // Limit to 5 MB
-  fileFilter: (req, file, cb) => {
-    // Accept only certain file types
-    const filetypes = /pdf|doc|docx|txt|jpg|jpeg|png/; // Add other types as needed
-    const mimetype = filetypes.test(file.mimetype);
-    const extname = filetypes.test(path.extname(file.originalname).toLowerCase());
-
-    if (mimetype && extname) {
-      return cb(null, true);
-    }
-    cb('Error: File type not supported');
-  }
-});
-
-// Route to upload documents
-app.post('/api/documents', upload.single('document'), (req, res) => {
-  if (!req.file) {
-      return res.status(400).json({ error: 'No file uploaded' });
-  }
-  const { doctorantId } = req.body;
-  const doc_ID = doctorantId -1;
-  const sql = 'INSERT INTO documents (doctorant_id, file_path) VALUES (?, ?)';
-  db.query(sql, [doc_ID, `uploads/${req.file.filename}`], (err, result) => {
-      if (err) {
-          console.error('Database error:', err);
-          return res.status(500).json({ error: 'Error saving document' });
-      }
-      res.status(201).json({ message: 'Document uploaded successfully' });
-  });
-});
-// Route to fetch all documents for admins
-app.get('/api/documents', (req, res) => {
-  const sql = 'SELECT documents.*, doctorants.nom, doctorants.prenom FROM documents JOIN doctorants ON documents.doctorant_id = doctorants.id';
-  db.query(sql, (err, results) => {
-      if (err) {
-          return res.status(500).json({ error: 'Error fetching documents' });
-      }
-      
-      res.json(results);
-  });
-});
-
-// Lancer le serveur
-app.listen(PORT, () => {
-  console.log(`Le serveur est en cours d'exécution sur http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  const port = Number(process.env.PORT || 5000);
+  createApp(mysql.createPool(config())).listen(port,'127.0.0.1',()=>console.log('http://127.0.0.1:'+port));
+}
+module.exports = {createApp, config, hashPassword};

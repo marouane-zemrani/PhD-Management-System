@@ -1,79 +1,75 @@
 # PhD Manager
 
-Web app to manage PhD students at a school: student profiles, theses, documents and notifications, with separate views for administrators and PhD students.
+A university administrator can register a doctoral student, link a thesis to their profile, schedule a defense and send a reminder. The student signs in to read the message and submit a report. The administrator can then retrieve the file from the same application.
 
-## Context
+**React 18 · Tailwind CSS · Node.js · Express · MySQL 8**
 
-Academic group project at EMINES (UM6P), October 2024 to March 2025. Developed by Marouane Zemrani, Mohamed Mohssine, Yassir Zaki and Samy Lakhnati.
+[Try the local demo](#local-demo) · [Data model](#data-model) · [Original report in French](docs/report_fr.pdf) · [Tests](#verification)
 
-This independent copy is based on the [team repository](https://github.com/RedaMohssine/Phd_Manager/tree/dcd6cf1cd5e1f822ea4ca6c81bce27877b0a80ab). Marouane Zemrani (formerly LightnninGG) initialized the original repository, and Mohamed Mohssine pushed the application code.
+## Two views of the same workflow
 
-The original project report (in French) is in [docs/report_fr.pdf](docs/report_fr.pdf).
+| Administrator | Doctoral student |
+| --- | --- |
+| Create a student profile and account in one transaction | Sign in to a personal inbox |
+| Register a thesis with its start and defense dates | Read individual and group announcements |
+| Select message recipients or select the whole cohort | Submit a document up to 5 MB |
+| Review enrollment counts, defense dates and submissions | Access student features only |
 
-## What it does
+The demo opens with six fictional students, five theses and three upcoming defenses. A past defense date does not establish that the student graduated. The dashboard reports dates and enrollment status separately.
 
-- **Login with roles**: email and password, passwords hashed with bcrypt, JWT issued on login. Admins and PhD students see different menus.
-- **Student and thesis management** (admin): add PhD students (this also creates their user account), add theses linked to a student, list both.
-- **Documents**: students upload files (PDF, Word, images, up to 5 MB, handled with Multer); admins see and open all uploaded documents.
-- **Notifications**: admins send a message to all students or to a selection; each student sees their own notifications.
-- **Dashboard** (admin): number of students (active / suspended), theses in progress and defended.
+## Local demo
 
-Stack: React 18, Tailwind CSS, Node.js / Express, MySQL (`mysql2`), JWT, bcrypt, Multer.
+Use Node.js 22 or 24, npm and a running MySQL 8 instance. The interface is in French.
+
+1. Clone the repository and install dependencies.
+
+~~~sh
+git clone https://github.com/marouane-zemrani/PhD-Management-System.git
+cd PhD-Management-System
+npm ci
+~~~
+
+2. In MySQL, create an empty database named **phd_manager_demo**. Use a dedicated account with CREATE TEMPORARY TABLES on that database. Copy **backend/.env.example** to **backend/.env** and fill in the DB settings. No administrator credentials are required for demo mode.
+3. Build the interface and start the demo.
+
+~~~sh
+npm run build
+npm run demo
+~~~
+
+Open [localhost on port 5052](http://127.0.0.1:5052). The terminal prints a temporary password for both **admin@example.org** and **student1@example.org**. Use separate browser profiles for simultaneous sessions.
+
+**Try it** — As the administrator, send a message to Lina Exemple. Sign out, sign in as student1 and open Notifications. Submit a small PDF under Documents. Sign back in as the administrator to download the file.
+
+Press Ctrl+C to exit. Demo records live in connection-scoped temporary tables. Uploads use a temporary directory. Restarting creates a new dataset and password.
 
 ## Data model
 
-![Database schema](docs/images/data_model.png)
+![Relationships between user accounts, doctoral students, theses, documents and notifications](docs/images/data_model.png)
 
-*MySQL schema: users, PhD students, theses, documents and notifications. The SQL script is in [database/schema.sql](database/schema.sql).*
+[MySQL schema](database/schema.sql) · [Express routes](backend/server.js) · [React components](src/components)
 
-## Screenshots
+The server resolves the student profile through **doctorants.user_id**. Student and login IDs can differ. The API checks the session and role before serving records or files. The notification form requires at least one explicit recipient.
 
-![Login page](docs/images/login.png)
+## Verification
 
-*Login page (email and password, JWT issued by the API).*
+~~~sh
+npm run check
+npm test -- --watchAll=false --runInBand
+~~~
 
-## Running it locally
+The API test uses one administrator and two students to check login, role restrictions, duplicate registration, thesis dates, dashboard counts, message delivery, file ownership, download and logout. It requires the demo database settings. Temporary tables omit foreign keys, so the test does not validate permanent database constraints. React tests use simulated responses to check navigation for both roles.
 
-Requirements: Node.js 16+, MySQL.
+## Persistent local mode
 
-```bash
-git clone https://github.com/marouane-zemrani/PhD-Management-System.git
-cd PhD-Management-System
-npm install
+Use a separate, empty development database. The supplied SQL script creates and selects **gestion_doctorants**. If that name is already in use, edit both database statements to use a new name before running the script. Set DB_NAME accordingly and grant the application account SELECT and INSERT on the five tables.
 
-# create the database and tables
-mysql -u root -p < database/schema.sql
+Set ADMIN_EMAIL and a unique ADMIN_PASSWORD of at least 12 characters in backend/.env. Run **npm run create-admin** once, then remove ADMIN_PASSWORD. After building, run **npm run server** and visit [port 5000](http://127.0.0.1:5000). For frontend development, **npm run dev** runs React and the API with a proxy to port 5000.
 
-# backend configuration
-cp backend/.env.example backend/.env   # then edit the values
-```
+## Project history and scope
 
-Create a first admin account (the app has no sign-up page):
+Developed at **EMINES, Mohammed VI Polytechnic University** from October 2024 to March 2025 by **Marouane Zemrani, Mohamed Mohssine, Yassir Zaki and Samy Lakhnati**. Marouane initialized the original repository under the name LightnninGG. Mohamed pushed the original application code. This independent copy is based on the [team snapshot](https://github.com/RedaMohssine/Phd_Manager/tree/dcd6cf1cd5e1f822ea4ca6c81bce27877b0a80ab).
 
-```bash
-node -e "require('bcrypt').hash('your-password', 10).then(console.log)"
-mysql -u root -p gestion_doctorants -e "INSERT INTO users (email, password, role) VALUES ('admin@example.com', '<hash>', 'admin');"
-```
+This edition adds the isolated demo, role checks, transactional registration, dashboard revisions and automated tests. The historical report describes the original implementation. The current local version uses one-hour server-side sessions and HttpOnly cookies, scrypt for new passwords and a bcrypt fallback for existing hashes. Files are submitted as binary requests and downloaded through an administrator route.
 
-Then start the API (port 5000) and the React app (port 3000) together:
-
-```bash
-npm run dev
-```
-
-## Repository structure
-
-```
-backend/server.js     Express API (auth, students, theses, documents, notifications, stats)
-backend/uploads/      uploaded files (not versioned)
-database/schema.sql   MySQL tables
-src/App.js            login, sidebar and role-based routing
-src/components/       one component per view (dashboard, students, theses, documents, notifications)
-docs/report_fr.pdf    project report (French)
-```
-
-## Limitations
-
-- The JWT is created at login but the API routes do not check it yet, so the backend is not protected on its own.
-- The API URL (`http://localhost:5000`) is hard-coded in the components instead of being configurable.
-- Students cannot be edited or deleted from the UI, and some IDs are adjusted by hand (`id - 1`) between `users` and `doctorants`, which should be replaced by a proper join on `user_id`.
+This is an academic prototype for local use with fictional data. Sessions are held in memory. Uploads have size and extension checks only. Before deployment, review dependencies, add rate limiting and file scanning, and plan HTTPS, session storage and data retention. Editing and deleting student profiles are outside the current interface.

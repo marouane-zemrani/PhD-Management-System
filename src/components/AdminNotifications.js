@@ -6,9 +6,9 @@ const AdminNotifications = () => {
 
     useEffect(() => {
         const fetchDoctorants = async () => {
-            const response = await fetch('http://localhost:5000/api/doctorants');
+            const response = await fetch('/api/doctorants');
             const data = await response.json();
-            setDoctorants(data);
+            if (response.ok) setDoctorants(data);
         };
 
         fetchDoctorants();
@@ -16,7 +16,7 @@ const AdminNotifications = () => {
 
     const handleSendNotification = async (notificationData) => {
         try {
-            const response = await fetch('http://localhost:5000/api/notifications', {
+            const response = await fetch('/api/notifications', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -25,7 +25,8 @@ const AdminNotifications = () => {
             });
 
             if (response.ok) {
-                alert('Notification sent successfully!');
+                alert('Notification envoyée.');
+                return true;
             } else {
                 const errorData = await response.json();
                 alert(errorData.error || 'Error sending notification');
@@ -37,10 +38,10 @@ const AdminNotifications = () => {
 
     return (
         <div className="p-6 bg-gray-100 rounded-lg shadow-md">
-        <h1 className="text-2xl font-bold mb-4">Admin Notifications</h1>
-            <AdminNotificationForm 
-                doctorants={doctorants} 
-                onSendNotification={handleSendNotification} 
+        <h1 className="text-2xl font-bold mb-4">Envoyer une notification</h1>
+            <AdminNotificationForm
+                doctorants={doctorants}
+                onSendNotification={handleSendNotification}
             />
         </div>
     );

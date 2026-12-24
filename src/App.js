@@ -6,15 +6,15 @@ import DocumentsView from './components/DocumentsView';
 import AdminNotifications from './components/AdminNotifications';
 import DoctorantNotifications from './components/DoctorantNotifications';
 import AdminDocuments from './components/AdminDocuments';
-import { 
-  User, 
-  FileText, 
-  Bell, 
-  BarChart, 
-  LogOut 
+import {
+  User,
+  FileText,
+  Bell,
+  BarChart,
+  LogOut
 } from 'lucide-react';
 
-// Mock authentication context (would be replaced with real authentication)
+
 const AuthContext = React.createContext(null);
 
 // Main Application Component
@@ -23,14 +23,16 @@ const PhDManagementApp = () => {
   const [activeView, setActiveView] = useState('dashboard');
 
   const handleLogin = (userData) => {
-    console.log('Logged in user:', userData); // Check the structure of userData
-    console.log('User  role:', userData.user.role);
-    setUser (userData.user);
-    console.log(user.role);
+
+
+    setActiveView(userData.user.role === 'admin' ? 'dashboard' : 'notifications');
+    setUser(userData.user);
+
   };
 
   const handleLogout = () => {
-    setUser (null);
+    fetch('/api/logout', {method:'POST'});
+    setUser(null);
   };
 
   return (
@@ -38,9 +40,9 @@ const PhDManagementApp = () => {
       <div className="flex h-screen bg-gray-100">
         {user ? (
           <div className="flex w-full">
-            <Sidebar 
-              activeView={activeView} 
-              setActiveView={setActiveView} 
+            <Sidebar
+              activeView={activeView}
+              setActiveView={setActiveView}
               handleLogout={handleLogout}
               userRole={user.role} // Pass the user role to the Sidebar
             />
@@ -56,9 +58,9 @@ const PhDManagementApp = () => {
 // Sidebar Component
 const Sidebar = ({ activeView, setActiveView, handleLogout, userRole }) => {
   const adminMenuItems = [
-    { icon: <BarChart />, label: 'Dashboard', view: 'dashboard' },
-    { icon: <User  />, label: 'Doctoral Profiles', view: 'profiles' },
-    { icon: <FileText />, label: 'Thesis Management', view: 'theses' },
+    { icon: <BarChart />, label: 'Tableau de bord', view: 'dashboard' },
+    { icon: <User  />, label: 'Doctorants', view: 'profiles' },
+    { icon: <FileText />, label: 'Thèses', view: 'theses' },
     { icon: <Bell />, label: 'Notifications', view: 'notifications' },
     { icon: <FileText />, label: 'Documents', view: 'documents' },
 
@@ -72,7 +74,7 @@ const Sidebar = ({ activeView, setActiveView, handleLogout, userRole }) => {
   const menuItems = userRole === 'admin' ? adminMenuItems : doctorantMenuItems;
 
   return (
-    <div className="w-64 bg-white shadow-md flex flex-col justify-between">
+    <div className="sidebar w-64 bg-white shadow-md flex flex-col justify-between">
       <div>
         <div className="p-6 border-b">
           <h1 className="text-2xl font-bold text-gray-800">PhD Manager</h1>
@@ -80,7 +82,7 @@ const Sidebar = ({ activeView, setActiveView, handleLogout, userRole }) => {
         <nav className="mt-4">
           {menuItems.map((item) => (
             <button
-              key={item.view}
+              key={item.view} aria-label={item.label} title={item.label}
               onClick={() => setActiveView(item.view)}
               className={`w-full flex items-center p-4 hover:bg-gray-100 ${
                 activeView === item.view ? 'bg-blue-50 text-blue-600' : 'text-gray-600'
@@ -93,11 +95,11 @@ const Sidebar = ({ activeView, setActiveView, handleLogout, userRole }) => {
         </nav>
       </div>
       <button
-        onClick={handleLogout}
+        aria-label="Déconnexion" onClick={handleLogout}
         className="w-full flex items-center p-4 text-red-500 hover:bg-gray-100"
       >
         <LogOut />
-        <span className="ml-3">Logout</span>
+        <span className="ml-3">Déconnexion</span>
       </button>
     </div>
   );
@@ -110,26 +112,26 @@ const LoginPage = ({ onLogin }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-  
+
     if (!email || !password) {
       setError('Veuillez remplir tous les champs.');
       return;
     }
-  
+
     if (!email.includes('@')) {
       setError('Adresse email invalide.');
       return;
     }
-  
+
     try {
-      const response = await fetch('http://localhost:5000/api/login', {
+      const response = await fetch('/api/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ email, password }),
       });
-  
+
       if (response.ok) {
         const data = await response.json();
         onLogin(data); // This should include the user object
@@ -141,16 +143,16 @@ const LoginPage = ({ onLogin }) => {
     } catch (err) {
       setError('Erreur réseau. Impossible de se connecter au serveur.');
     }
-    
+
   };
-  
+
 
   return (
-    <div className="flex items-center justify-center w-full bg-gray-100">
+    <div className="login flex items-center justify-center w-full p-5">
       <div className="w-full max-w-md p-8 space-y-8 bg-white rounded-xl shadow-lg">
         <div className="text-center">
-          <h2 className="text-3xl font-bold text-gray-800">PhD Management</h2>
-          <p className="text-gray-500">Connectez-vous à votre compte</p>
+          <h2 className="text-3xl font-bold text-gray-800">PhD Manager</h2>
+          <p className="text-gray-500">Espace de suivi doctoral</p>
         </div>
         <form onSubmit={handleSubmit} className="space-y-6">
           {error && <p className="text-red-500">{error}</p>}
@@ -159,7 +161,7 @@ const LoginPage = ({ onLogin }) => {
               Email
             </label>
             <input
-              type="email"
+              id="email" type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -172,7 +174,7 @@ const LoginPage = ({ onLogin }) => {
               Mot de passe
             </label>
             <input
-              type="password"
+              id="password" type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -180,8 +182,8 @@ const LoginPage = ({ onLogin }) => {
               placeholder="••••••••"
             />
           </div>
-          <button 
-            type="submit" 
+          <button
+            type="submit"
             className="w-full py-2 text-white bg-blue-600 rounded-md hover:bg-blue-700"
           >
             Connexion
@@ -195,7 +197,7 @@ const LoginPage = ({ onLogin }) => {
 
 // Main Content Area Component
 const MainContent = ({ activeView, user }) => {
-  console.log(user.role);
+
   const renderView = () => {
     if (user.role === 'admin') {
       switch (activeView) {
@@ -207,7 +209,7 @@ const MainContent = ({ activeView, user }) => {
           return <ThesesView />;
         case 'notifications':
           return <AdminNotifications />;
-        
+
         case 'documents':
             return <AdminDocuments />;
         default:
@@ -226,13 +228,13 @@ const MainContent = ({ activeView, user }) => {
   };
 
   return (
-    <main className="flex-grow p-8 overflow-y-auto bg-gray-100">
+    <main className="min-w-0 flex-grow p-8 overflow-y-auto bg-gray-100">
       {renderView()}
     </main>
   );
 };
-// 
-// Placeholder components for other views
+//
+
 
 
 
