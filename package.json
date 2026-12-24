@@ -33,7 +33,7 @@
     "eject": "react-scripts eject",
     "server": "node backend/server.js",
     "dev": "concurrently \"npm run server\" \"npm start\"",
-    "check": "node --test backend/workflow.test.js",
+    "check": "node backend/workflow.test.js",
     "create-admin": "node backend/create-admin.js",
     "demo": "node backend/demo.js"
   },
